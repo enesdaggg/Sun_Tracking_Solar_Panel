@@ -22,7 +22,10 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include <stdbool.h>
 #include <stdio.h>
+
+#include "sun_tracker.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -32,6 +35,10 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define SENSOR_COUNT        4U
+#define STARTUP_DELAY_MS    1000U
+#define UPDATE_PERIOD_MS    40U
+#define SENSOR_TIMEOUT_MS   5U    /* one scan takes about 5 us */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -46,11 +53,10 @@ DMA_HandleTypeDef hdma_adc1;
 TIM_HandleTypeDef htim2;
 
 /* USER CODE BEGIN PV */
-uint32_t topLeft, topRight, bottomLeft, bottomRight, waittime=40;
-int right, left, bottom, top, farkRightLeft = 240, farkTopBottom = 240;
-uint32_t mot1 = 4000, mot2 = 6000;
-uint32_t data[4];
-uint32_t adcbuffer[4];
+/* Written continuously by DMA in ADC1 scan order:
+   PB0 top left, PB1 bottom left, PC1 bottom right, PC2 top right */
+static volatile uint32_t sensorBuffer[SENSOR_COUNT];
+static SunTracker_Position position;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -60,14 +66,8 @@ static void MX_TIM2_Init(void);
 static void MX_DMA_Init(void);
 static void MX_ADC1_Init(void);
 /* USER CODE BEGIN PFP */
-void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc) {
-	if(hadc->Instance == ADC1) {
-		data[0] = adcbuffer[0];
-		data[1] = adcbuffer[1];
-		data[2] = adcbuffer[2];
-		data[3] = adcbuffer[3];
-	}
-}
+static void ApplyServoPosition(const SunTracker_Position *target);
+static bool ReadSensors(SunTracker_Readings *readings);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -107,12 +107,24 @@ int main(void)
   MX_DMA_Init();
   MX_ADC1_Init();
   /* USER CODE BEGIN 2 */
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2);
+  SunTracker_Init(&position);
+  ApplyServoPosition(&position);
+  if (HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1) != HAL_OK
+      || HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2) != HAL_OK)
+  {
+    Error_Handler();
+  }
 
   printf("The program has been started\n");
-  HAL_Delay(1000);
-  HAL_ADC_Start_DMA(&hadc1, adcbuffer, 4);
+  HAL_Delay(STARTUP_DELAY_MS);
+
+  if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)sensorBuffer, SENSOR_COUNT) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* ReadSensors() polls the transfer complete flag. Without this, the transfer
+     interrupts would fire on every scan, about every 5 us. */
+  __HAL_DMA_DISABLE_IT(&hdma_adc1, DMA_IT_HT | DMA_IT_TC);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -122,40 +134,23 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-	  topLeft = data[0];
-	  topRight = data[3];
-	  bottomLeft = data[1];
-	  bottomRight = data[2];
+    SunTracker_Readings readings;
 
-	  left = topLeft + bottomLeft;
-	  right = topRight + bottomRight;
+    if (ReadSensors(&readings))
+    {
+      SunTracker_Update(&position, &readings);
+      ApplyServoPosition(&position);
 
-	  if (left - right > farkRightLeft && mot1 < 6810){
-		  mot1 = mot1 + 35;//80
-		  TIM2->CCR1 = mot1;
-	  }
-
-	  if (right - left > farkRightLeft && mot1 > 1700){
-		  mot1 = mot1 - 35;
-		  TIM2->CCR1 = mot1;
-	  }
-
-	  top = topLeft + topRight;
-	  bottom = bottomLeft + bottomRight;
-
-	  if (bottom - top > farkTopBottom && mot2 < 6900){
-	  		  mot2 = mot2 + 75;//80
-	  		  TIM2->CCR2 = mot2;
-	  }
-
-	  if (top - bottom >= farkTopBottom && mot2 > 5500){
-		  mot2 = mot2 - 75;
-		  TIM2->CCR2 = mot2;
-	  }
-
-	  printf("Top: %d \t Right: %d\n", top, right);
-	  printf("Bottom: %d \t Left: %d\n", bottom, left);
-	  HAL_Delay(waittime);
+      printf("TL: %4ld  TR: %4ld  BL: %4ld  BR: %4ld  pan: %ld  tilt: %ld\n",
+             (long)readings.top_left, (long)readings.top_right,
+             (long)readings.bottom_left, (long)readings.bottom_right,
+             (long)position.pan, (long)position.tilt);
+    }
+    else
+    {
+      printf("No new sensor data, holding position\n");
+    }
+    HAL_Delay(UPDATE_PERIOD_MS);
   }
   /* USER CODE END 3 */
 }
@@ -433,6 +428,43 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+static void ApplyServoPosition(const SunTracker_Position *target)
+{
+  __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_1, (uint32_t)target->pan);
+  __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_2, (uint32_t)target->tilt);
+}
+
+/* Waits for the scan in progress to finish and copies it. Returns false if the
+   ADC or DMA has stopped, so the servos do not keep moving on old readings.
+   An interrupt can delay the copy into the next scan. That is harmless, since
+   the light does not change in the 5 us between scans. */
+static bool ReadSensors(SunTracker_Readings *readings)
+{
+  const uint32_t completeFlag = __HAL_DMA_GET_TC_FLAG_INDEX(&hdma_adc1);
+  const uint32_t start = HAL_GetTick();
+
+  __HAL_DMA_CLEAR_FLAG(&hdma_adc1, completeFlag);
+  while (__HAL_DMA_GET_FLAG(&hdma_adc1, completeFlag) == 0U)
+  {
+    if (HAL_GetTick() - start > SENSOR_TIMEOUT_MS)
+    {
+      return false;
+    }
+  }
+
+  readings->top_left = (int32_t)sensorBuffer[0];
+  readings->bottom_left = (int32_t)sensorBuffer[1];
+  readings->bottom_right = (int32_t)sensorBuffer[2];
+  readings->top_right = (int32_t)sensorBuffer[3];
+  return true;
+}
+
+/* Sends printf output to the SWV ITM console (SWO, PB3). Characters are dropped
+   when no debugger has enabled ITM port 0. */
+int __io_putchar(int ch)
+{
+  return (int)ITM_SendChar((uint32_t)ch);
+}
 
 /* USER CODE END 4 */
 
