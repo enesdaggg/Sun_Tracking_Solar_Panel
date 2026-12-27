@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 340" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" role="img" aria-labelledby="t d">
+  <title id="t">Sensör yerleşimi</title>
+  <desc id="d">Artı şeklindeki gölgelik dört ışık sensörünü ayırır. Işık bir yandan gelince diğer yandaki sensörler gölgede kalır.</desc>
+  <rect width="820" height="340" fill="#ffffff"/>
+
+  <!-- layout -->
+  <text x="190" y="34" text-anchor="middle" font-weight="600" fill="#24405c">Sensör yerleşimi</text>
+  <circle cx="190" cy="180" r="118" fill="#eef3f8" stroke="#24405c" stroke-width="2"/>
+  <path d="M190 62V298M72 180H308" stroke="#24405c" stroke-width="9"/>
+  <g fill="#fff4cc" stroke="#333333" stroke-width="2">
+    <circle cx="145" cy="125" r="13"/><circle cx="235" cy="125" r="13"/>
+    <circle cx="145" cy="215" r="13"/><circle cx="235" cy="215" r="13"/>
+  </g>
+  <g text-anchor="middle" fill="#1b1b1b">
+    <text x="145" y="158">PB0</text><text x="235" y="158">PC2</text>
+    <text x="145" y="248">PB1</text><text x="235" y="248">PC1</text>
+  </g>
+
+  <!-- side view -->
+  <text x="590" y="34" text-anchor="middle" font-weight="600" fill="#24405c">Işık yandan gelince</text>
+  <path d="M600 270L600 110L693 270Z" fill="#c9d3dd"/>
+  <rect x="440" y="270" width="300" height="12" fill="#24405c"/>
+  <rect x="592" y="110" width="9" height="160" fill="#24405c"/>
+  <g stroke="#e0a100" stroke-width="2.5" fill="none">
+    <path d="M430 85L519 238M465 85L554 238M500 85L578 219"/>
+    <path d="M519 226V238L508 232M554 226V238L543 232M578 207V219L567 213"/>
+  </g>
+  <circle cx="440" cy="62" r="17" fill="#ffc933" stroke="#e0a100" stroke-width="2"/>
+  <g stroke="#333333" stroke-width="2">
+    <rect x="528" y="256" width="34" height="14" rx="6" fill="#fff4cc"/>
+    <rect x="631" y="256" width="34" height="14" rx="6" fill="#8d99a6"/>
+  </g>
+  <g text-anchor="middle" fill="#1b1b1b">
+    <text x="522" y="306">ışıkta: düşük değer</text>
+    <text x="690" y="306">gölgede: yüksek değer</text>
+  </g>
+</svg>
