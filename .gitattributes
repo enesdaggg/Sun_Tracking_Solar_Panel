@@ -1,0 +1,6 @@
+* text=auto
+*.png binary
+*.jpg binary
+
+# Vendor code, left out of GitHub's language statistics and diffs
+Drivers/** linguist-vendored

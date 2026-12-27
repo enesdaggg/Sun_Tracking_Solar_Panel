@@ -1,0 +1,22 @@
+# Build output
+/build/
+/Debug/
+/Release/
+*.elf
+*.bin
+*.hex
+*.map
+*.o
+*.d
+*.su
+
+# STM32CubeIDE / Eclipse, machine-specific
+.metadata/
+.settings/language.settings.xml
+*.launch
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
